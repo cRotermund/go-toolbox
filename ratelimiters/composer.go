@@ -3,15 +3,14 @@ package ratelimiters
 import (
 	"context"
 	"errors"
-
-	"github.com/crotermund/go-toolbox/ratelimiters"
+	"time"
 )
 
 type AllOf struct {
-	limiters []ratelimiters.Limiter
+	limiters []Limiter
 }
 
-func NewAllOf(limiters []ratelimiters.Limiter) (a *AllOf, err error) {
+func NewAllOf(limiters []Limiter) (a *AllOf, err error) {
 	if len(limiters) == 0 {
 		return nil, errors.New("limiters collection can not be empty")
 	}
@@ -22,16 +21,15 @@ func NewAllOf(limiters []ratelimiters.Limiter) (a *AllOf, err error) {
 }
 
 func (a *AllOf) Allowed(ctx context.Context, key string, n int) (decision Decision, err error) {
-
-	peek, err := a.Peek(ctx, key, n)
-	defD := &ratelimiters.Decision{
-		Allowed:    false,
-		Remaining:  -1,
-		RetryAfter: nil,
+	defaultD := Decision{
+		Allowed:   false,
+		Remaining: -1,
 	}
 
+	peek, err := a.Peek(ctx, key, n)
+
 	if err != nil {
-		return defD, err
+		return defaultD, err
 	}
 
 	// Don't move forward to make the commit calls, if we know there is no bandwidth
@@ -44,7 +42,7 @@ func (a *AllOf) Allowed(ctx context.Context, key string, n int) (decision Decisi
 		d, err := r.Allowed(ctx, key, n)
 
 		if err != nil {
-			return defD, err
+			return defaultD, err
 		}
 
 		if !d.Allowed {
@@ -52,10 +50,10 @@ func (a *AllOf) Allowed(ctx context.Context, key string, n int) (decision Decisi
 		}
 	}
 
-	return &ratelimiters.Decision{
-		Allowed:             true,
-		Remaining:           -1, //doesn't make sense in an aggregate context
-		decision.RetryAfter: nil,
+	return Decision{
+		Allowed:    true,
+		Remaining:  -1, //doesn't make sense in an aggregate context
+		RetryAfter: time.Duration(0),
 	}, nil
 }
 
@@ -63,21 +61,28 @@ func (a *AllOf) Allowed(ctx context.Context, key string, n int) (decision Decisi
 // If any limiter returns a false Allowed, this func will return false.  RetryAfter will be the
 // largest response of all ratelimiters.
 func (a *AllOf) Peek(ctx context.Context, key string, n int) (decision Decision, err error) {
-	decisions := []ratelimiters.Decision{}
-
-	for _, r := range a.limiters {
-		d, err := r.Peek(ctx, r, n)
-
-		if err != nil {
-			return err
-		}
-
-		decisions.append(d)
+	defaultD := Decision{
+		Allowed:    false,
+		Remaining:  -1,
+		RetryAfter: time.Duration(0),
 	}
 
-	final := &ratelimiters.Decision{
-		Allowed:   true,
-		Remaining: -1,
+	decisions := []Decision{}
+
+	for _, r := range a.limiters {
+		d, err := r.Peek(ctx, key, n)
+
+		if err != nil {
+			return defaultD, err
+		}
+
+		decisions = append(decisions, d)
+	}
+
+	final := Decision{
+		Allowed:    true,
+		Remaining:  -1,
+		RetryAfter: time.Duration(0),
 	}
 
 	for _, d := range decisions {
@@ -85,9 +90,9 @@ func (a *AllOf) Peek(ctx context.Context, key string, n int) (decision Decision,
 			continue
 		}
 
-		final.Allwed = false
+		final.Allowed = false
 
-		if final.RetryAfter == nil || d.RetryAfter > final.RetryAfter {
+		if final.RetryAfter == time.Duration(0) || d.RetryAfter > final.RetryAfter {
 			final.RetryAfter = d.RetryAfter
 		}
 	}
