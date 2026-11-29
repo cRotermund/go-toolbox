@@ -81,3 +81,5 @@ Implemented similarly to token-bucket with the cell-rate algorithm ([Wikipedia](
 Reference: [Wikipedia Link](https://en.wikipedia.org/wiki/Leaky_bucket)
 
 ### Sliding-Window
+
+### Fixed-Window
